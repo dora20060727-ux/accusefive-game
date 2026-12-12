@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>告五人 Accusefive｜聽歌猜歌名挑戰（支援線上連線）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    .hidden { display: none !important; }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 15% 15%, #1e1b4b 0%, #0b1021 48%, #070a14 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .vinyl-spin {
+      animation: spinSlow 8s linear infinite;
+      animation-play-state: paused;
+    }
+    .vinyl-spin.playing {
+      animation-play-state: running;
+    }
+    @keyframes eqPulse {
+      0%, 100% { transform: scaleY(0.25); }
+      50% { transform: scaleY(1); }
+    }
+    .eq-bar {
+      transform-origin: bottom;
+      animation: eqPulse 0.9s ease-in-out infinite;
+      animation-play-state: paused;
+    }
+    .eq-playing .eq-bar {
+      animation-play-state: running;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .melon-glow {
+      box-shadow: 0 0 28px rgba(52, 211, 153, 0.18);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+  </style>
+</head>
+<body class="antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <div id="app" class="max-w-4xl mx-auto px-4 py-5 sm:py-8">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <i data-lucide="disc-3" class="w-6 h-6 text-slate-950"></i>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white flex items-center gap-2">
+            告五人 聽歌猜歌名
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">2017–2026 全曲庫</span>
+          </h1>
+          <p class="text-xs text-slate-400" id="audio-status-text">正在連線載入官方試聽音源...</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-tab-game" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20">
+          單人猜歌
+        </button>
+        <button id="btn-tab-multiplayer" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700 flex items-center gap-1.5">
+          <i data-lucide="users" class="w-3.5 h-3.5"></i>
+          線上連線對戰
+        </button>
+        <button id="btn-tab-catalog" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700">
+          全曲目圖鑑
+        </button>
+        <button id="btn-mute" type="button" title="音效開關" class="p-2 rounded-xl bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700 transition">
+          <i data-lucide="volume-2" class="w-4 h-4" id="icon-mute"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-slate-700 text-sm text-white shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 flex items-center gap-2"></div>
+
+    <!-- VIEW 1: LOBBY -->
+    <section id="view-lobby" class="space-y-5">
+      <div class="glass-card rounded-3xl p-5 sm:p-7 melon-glow">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">哈瓜專屬音樂測驗</span>
+            <h2 class="text-2xl sm:text-3xl font-black text-white mt-1">準備好進入告五人的宇宙了嗎？</h2>
+            <p class="text-sm text-slate-300 mt-1.5">收錄《迷霧之子》到《我們就像那些要命的傻瓜》及 2026 最新單曲，共 <span id="total-song-count" class="text-emerald-300 font-bold">79</span> 首作品。</p>
+          </div>
+          <div class="flex items-center gap-3 bg-slate-900/80 px-4 py-3 rounded-2xl border border-slate-800 shrink-0">
+            <div class="text-right">
+              <div class="text-[11px] text-slate-400">歷史最高分</div>
+              <div class="text-xl font-black text-amber-400" id="best-score-display">0</div>
+            </div>
+            <i data-lucide="trophy" class="w-7 h-7 text-amber-400"></i>
+          </div>
+        </div>
+
+        <!-- Settings Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
+          <!-- Scope -->
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">1. 選擇出題範圍</label>
+            <div class="grid grid-cols-2 gap-2" id="scope-options">
+              <button type="button" data-scope="all" class="scope-btn active text-left p-3 rounded-2xl border border-emerald-500/60 bg-emerald-500/15 text-white transition">
+                <div class="font-bold text-sm">全部歌曲</div>
+                <div class="text-[11px] text-slate-300 mt-0.5">2017–2026 完整收錄</div>
+              </button>
+              <button type="button" data-scope="albums" class="scope-btn text-left p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:border-slate-500 transition">
+                <div class="font-bold text-sm">四大錄音室專輯</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">四張正式專輯曲目</div>
+              </button>
+              <button type="button" data-scope="ep_early" class="scope-btn text-left p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:border-slate-500 transition">
+                <div class="font-bold text-sm">早期 EP 與經典</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">2017–2020 初心作品</div>
+              </button>
+              <button type="button" data-scope="singles" class="scope-btn text-left p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:border-slate-500 transition">
+                <div class="font-bold text-sm">單曲・影視・合作</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">OST 與跨界合作曲</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Mode & Difficulty -->
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">2. 選擇玩法模式</label>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button type="button" data-mode="choice" class="mode-btn active p-3 rounded-2xl border border-emerald-500/60 bg-emerald-500/15 text-left transition">
+                  <div class="font-bold text-sm text-white flex items-center gap-1.5"><i data-lucide="list-checks" class="w-4 h-4 text-emerald-400"></i> 聽歌四選一</div>
+                  <div class="text-[11px] text-slate-300 mt-0.5">聽歌選出正確歌名</div>
+                </button>
+                <button type="button" data-mode="typing" class="mode-btn p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-left text-slate-300 hover:border-slate-500 transition">
+                  <div class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="keyboard" class="w-4 h-4 text-amber-400"></i> 打字猜歌</div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">1.5x 加分・鐵粉挑戰</div>
+                </button>
+                <button type="button" data-mode="lyrics" class="mode-btn p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-left text-slate-300 hover:border-slate-500 transition">
+                  <div class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="quote" class="w-4 h-4 text-sky-400"></i> 看歌詞猜歌</div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">答題後自動播原曲</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">3. 試聽秒數</label>
+                <select id="select-duration" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                  <option value="3">3 秒前奏神耳 (1.5x)</option>
+                  <option value="10" selected>10 秒標準挑戰 (1.2x)</option>
+                  <option value="30">30 秒完整試聽 (1.0x)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">4. 題數</label>
+                <select id="select-count" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                  <option value="5">5 題快閃</option>
+                  <option value="10" selected>10 題標準</option>
+                  <option value="20">20 題馬拉松</option>
+                  <option value="999">全部歌曲挑戰</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Seed Challenge & Playable Toggle -->
+        <div class="mt-5 pt-4 border-t border-slate-800/80 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="chk-only-playable" checked class="w-4 h-4 rounded accent-emerald-500" />
+              <span class="text-xs sm:text-sm text-slate-300">優先出有官方試聽音檔的歌曲（若該曲無音源則自動提供線索）</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400 shrink-0">同題種子碼(選填):</span>
+              <input id="input-seed" type="text" maxlength="8" placeholder="例如 2026" class="w-28 bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button id="btn-start-game" type="button" class="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/25 transition transform active:scale-95 flex items-center justify-center gap-2">
+              <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+              開始聽歌猜題
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1.5: MULTIPLAYER LOBBY -->
+    <section id="view-multiplayer" class="hidden space-y-5">
+      <div class="glass-card rounded-3xl p-5 sm:p-7 melon-glow">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">P2P 即時連線對戰</span>
+            <h2 class="text-2xl font-black text-white mt-0.5">和朋友一起聽歌搶分！</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1">支援跨裝置點對點即時連線（WebRTC），無須註冊帳號，開房即可同步猜歌。</p>
+          </div>
+          <div class="w-full sm:w-52">
+            <label class="block text-[11px] text-slate-400 mb-1">你的遊戲暱稱</label>
+            <input id="mp-nickname" type="text" maxlength="14" value="哈瓜玩家" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <!-- Room Controls (Before Connected) -->
+        <div id="mp-setup-area" class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
+          <!-- Host Create Room -->
+          <div class="p-5 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <div class="flex items-center gap-2 text-emerald-400 font-bold text-base">
+              <i data-lucide="radio" class="w-5 h-5"></i>
+              我是房主：建立對戰房間
+            </div>
+            <p class="text-xs text-slate-400">產生一組 4 碼房間代碼，把代碼傳給朋友即可一起同步聽歌作答（將使用「單人猜歌」頁面設定的題庫與秒數）。</p>
+            <button id="btn-mp-create" type="button" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition flex items-center justify-center gap-2">
+              <i data-lucide="plus-circle" class="w-4 h-4"></i>
+              建立線上房間
+            </button>
+          </div>
+
+          <!-- Guest Join Room -->
+          <div class="p-5 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <div class="flex items-center gap-2 text-amber-400 font-bold text-base">
+              <i data-lucide="log-in" class="w-5 h-5"></i>
+              加入朋友的房間
+            </div>
+            <p class="text-xs text-slate-400">輸入房主提供的 4 碼房間代碼，連線後由房主統一發題。</p>
+            <div class="flex gap-2">
+              <input id="mp-join-code" type="text" maxlength="10" placeholder="輸入 4 碼房號" class="flex-1 uppercase bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-bold tracking-widest text-white focus:outline-none focus:border-amber-400" />
+              <button id="btn-mp-join" type="button" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition shrink-0">
+                加入
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connected Room Waiting Area -->
+        <div id="mp-room-area" class="hidden mt-5 space-y-4">
+          <div class="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-emerald-300 font-bold">房間已連線・房號代碼</div>
+              <div class="flex items-center gap-2.5 mt-1">
+                <span id="mp-room-code-display" class="text-2xl font-black tracking-widest text-white">----</span>
+                <button id="btn-mp-copy-code" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 flex items-center gap-1">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i> 複製房號
+                </button>
+              </div>
+            </div>
+            <button id="btn-mp-leave" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold border border-rose-500/30 transition">
+              離開房間
+            </button>
+          </div>
+
+          <!-- Players in Room -->
+          <div class="p-4 rounded-2xl bg-slate-900/75 border border-slate-800">
+            <div class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">目前房內玩家</div>
+            <div id="mp-player-list" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div class="flex items-center justify-between gap-3">
+            <span id="mp-wait-hint" class="text-xs text-slate-400">等待房主開始遊戲...</span>
+            <button id="btn-mp-start" type="button" class="hidden px-7 py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/20 transition flex items-center gap-2">
+              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+              全員同步開始！
+            </button>
+          </div>
+        </div>
+
+        <!-- Connection Status / Fallback Note -->
+        <div id="mp-status-banner" class="mt-4 p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400 flex items-start gap-2.5">
+          <i data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+          <div>
+            若在預覽視窗中無法建立 P2P 連線，建議先下載壓縮檔並於本機瀏覽器開啟遊玩；或直接在「單人猜歌」輸入相同的<strong class="text-slate-200">「同題種子碼」</strong>，即可免連線玩到完全相同的題目順序！
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: GAMEPLAY -->
+    <section id="view-game" class="hidden space-y-4">
+      <!-- Live Multiplayer Scoreboard (Only shown in MP mode) -->
+      <div id="mp-live-board" class="hidden glass-card rounded-2xl p-3.5 border-emerald-500/30">
+        <div class="text-[11px] font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center justify-between">
+          <span>🌐 即時連線戰況</span>
+          <span id="mp-live-room-label" class="text-slate-400"></span>
+        </div>
+        <div id="mp-live-players" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
+
+      <!-- Progress & Score Bar -->
+      <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button id="btn-quit-game" type="button" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition" title="返回大廳">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          </button>
+          <div>
+            <div class="text-xs text-slate-400">題目進度</div>
+            <div class="text-base font-extrabold text-white"><span id="q-current">1</span> / <span id="q-total">10</span></div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-4 sm:gap-6">
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400">連勝 Combo</div>
+            <div class="text-base font-black text-amber-400" id="score-combo">0 🔥</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400">目前得分</div>
+            <div class="text-lg font-black text-emerald-400" id="score-current">0</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] text-slate-400">提示卡</div>
+            <div class="text-base font-bold text-sky-300" id="hints-left">3</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Player & Question Card -->
+      <div class="glass-card rounded-3xl p-5 sm:p-7">
+        <div class="flex flex-col md:flex-row items-center gap-6">
+          <!-- Vinyl Disc Visual -->
+          <div class="relative w-40 h-40 sm:w-48 sm:h-48 shrink-0 flex items-center justify-center">
+            <div id="vinyl-disc" class="vinyl-spin w-full h-full rounded-full bg-gradient-to-br from-slate-800 via-slate-950 to-slate-900 border-4 border-slate-700/80 shadow-2xl flex items-center justify-center relative overflow-hidden">
+              <div class="absolute inset-3 rounded-full border border-slate-700/40"></div>
+              <div class="absolute inset-6 rounded-full border border-slate-700/30"></div>
+              <div class="absolute inset-9 rounded-full border border-slate-700/30"></div>
+              <div id="vinyl-center" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-inner overflow-hidden border-2 border-slate-900 z-10">
+                <i data-lucide="music" class="w-7 h-7 text-slate-950" id="vinyl-icon"></i>
+                <img id="vinyl-cover" src="" alt="Album Cover" class="hidden w-full h-full object-cover" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Audio Controls & Equalizer -->
+          <div class="flex-1 w-full space-y-4">
+            <div class="flex items-center justify-between">
+              <span id="track-badge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                🎧 準備播放試聽片段
+              </span>
+              <span id="clip-limit-badge" class="text-xs text-slate-400 font-medium">試聽上限：10 秒</span>
+            </div>
+
+            <!-- Equalizer Bars -->
+            <div id="eq-container" class="flex items-end gap-1.5 h-10 px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-800">
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.0s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.2s"></div>
+              <div class="eq-bar flex-1 bg-teal-400/80 rounded-full h-full" style="animation-delay:0.4s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.1s"></div>
+              <div class="eq-bar flex-1 bg-teal-300/80 rounded-full h-full" style="animation-delay:0.5s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.3s"></div>
+              <div class="eq-bar flex-1 bg-teal-400/80 rounded-full h-full" style="animation-delay:0.6s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.15s"></div>
+              <div class="eq-bar flex-1 bg-teal-300/80 rounded-full h-full" style="animation-delay:0.35s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.55s"></div>
+              <div class="eq-bar flex-1 bg-teal-400/80 rounded-full h-full" style="animation-delay:0.25s"></div>
+              <div class="eq-bar flex-1 bg-emerald-400/80 rounded-full h-full" style="animation-delay:0.45s"></div>
+            </div>
+
+            <!-- Progress Bar (Clickable to seek after answer) -->
+            <div>
+              <div id="audio-progress-track" class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden cursor-pointer" title="答題後可點擊進度條跳轉時間">
+                <div id="audio-progress" class="h-full bg-gradient-to-r from-emerald-400 to-teal-400 w-0 transition-all duration-100 pointer-events-none"></div>
+              </div>
+              <div class="flex justify-between text-[11px] text-slate-400 mt-1">
+                <span id="audio-time-cur">0:00</span>
+                <span id="audio-time-max">0:10</span>
+              </div>
+            </div>
+
+            <!-- Play / Replay / Hint Buttons -->
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button id="btn-play-toggle" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition flex items-center gap-2 shadow-md shadow-emerald-500/20">
+                <i data-lucide="play" class="w-4 h-4 fill-current" id="icon-play-toggle"></i>
+                <span id="text-play-toggle">播放試聽</span>
+              </button>
+              <button id="btn-replay" type="button" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-700 transition flex items-center gap-1.5">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                重播
+              </button>
+              <button id="btn-use-hint" type="button" class="px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-semibold text-sm border border-sky-500/30 transition flex items-center gap-1.5 ml-auto">
+                <i data-lucide="lightbulb" class="w-4 h-4"></i>
+                使用提示
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hint Box -->
+        <div id="hint-box" class="hidden mt-4 p-3.5 rounded-2xl bg-sky-950/50 border border-sky-500/30 text-sm text-sky-200 flex items-start gap-2.5">
+          <i data-lucide="sparkles" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+          <div id="hint-text"></div>
+        </div>
+
+        <!-- Lyrics Mode Card -->
+        <div id="lyrics-question-card" class="hidden mt-5 p-5 rounded-2xl bg-gradient-to-br from-slate-900/95 to-indigo-950/60 border border-sky-500/30 text-center space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-widest text-sky-400 flex items-center justify-center gap-1.5">
+            <i data-lucide="quote" class="w-3.5 h-3.5"></i> 請看以下歌詞猜出歌名
+          </div>
+          <blockquote id="lyrics-question-text" class="text-base sm:text-lg font-bold text-white leading-relaxed px-2"></blockquote>
+        </div>
+
+        <!-- Answer Area: Multiple Choice -->
+        <div id="answer-choice-area" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6"></div>
+
+        <!-- Answer Area: Typing -->
+        <div id="answer-typing-area" class="hidden mt-6 space-y-3">
+          <form id="typing-form" class="flex flex-col sm:flex-row gap-2.5">
+            <input id="typing-input" type="text" autocomplete="off" placeholder="輸入歌名（例如：愛人錯過、披星戴月的想你）..." class="flex-1 bg-slate-900/90 border border-slate-700 focus:border-emerald-500 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none text-base" />
+            <button type="submit" id="btn-submit-typing" class="px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shrink-0">
+              送出答案
+            </button>
+          </form>
+          <div class="flex justify-end">
+            <button type="button" id="btn-skip-typing" class="text-xs text-slate-400 hover:text-slate-200 underline">想不出來，直接看答案</button>
+          </div>
+        </div>
+
+        <!-- Result Reveal Banner -->
+        <div id="reveal-banner" class="hidden mt-6 p-4 rounded-2xl border transition-all space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div id="reveal-status" class="text-sm font-black"></div>
+              <div id="reveal-song-title" class="text-xl font-extrabold text-white mt-0.5"></div>
+              <div id="reveal-song-meta" class="text-xs text-slate-300 mt-1"></div>
+            </div>
+            <div id="next-action-wrap" class="flex flex-col items-end gap-1.5">
+              <button id="btn-next-question" type="button" class="px-6 py-3 rounded-xl bg-white text-slate-950 hover:bg-slate-200 font-black text-sm transition shrink-0 flex items-center justify-center gap-1.5">
+                <span id="text-next-btn">下一題</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+              </button>
+              <span id="guest-wait-msg" class="hidden text-xs text-slate-300 font-semibold">等待其他玩家作答...</span>
+              <span id="mp-auto-next-countdown" class="hidden text-xs font-bold text-amber-300"></span>
+            </div>
+          </div>
+          <!-- Multiplayer Round Answers & Speed Ranking -->
+          <div id="mp-round-summary" class="hidden pt-3 border-t border-slate-700/60 space-y-2">
+            <div id="mp-round-summary-title" class="text-xs font-bold text-emerald-300"></div>
+            <div id="mp-round-summary-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: SUMMARY -->
+    <section id="view-summary" class="hidden space-y-5">
+      <div class="glass-card rounded-3xl p-6 sm:p-8 text-center melon-glow">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-400 mb-3">
+          <i data-lucide="award" class="w-9 h-9"></i>
+        </div>
+        <div class="text-xs font-bold uppercase tracking-widest text-emerald-400">測驗結算</div>
+        <h2 id="summary-rank" class="text-2xl sm:text-3xl font-black text-white mt-1">超級哈瓜歌神</h2>
+        <p id="summary-desc" class="text-sm text-slate-300 mt-1"></p>
+
+        <!-- MP Final Podium -->
+        <div id="summary-mp-podium" class="hidden max-w-2xl mx-auto mt-5 p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-emerald-500/30 text-left space-y-3">
+          <div class="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center justify-between">
+            <span>🏆 連線對戰・玩家數據對比與專屬評語</span>
+            <span class="text-[11px] text-slate-400 font-normal">含速度與首答搶分</span>
+          </div>
+          <div id="summary-mp-ranks" class="space-y-3"></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 max-w-lg mx-auto mt-6">
+          <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+            <div class="text-[11px] text-slate-400">總分</div>
+            <div id="summary-score" class="text-2xl font-black text-emerald-400 mt-0.5">0</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+            <div class="text-[11px] text-slate-400">答對率</div>
+            <div id="summary-accuracy" class="text-2xl font-black text-white mt-0.5">0%</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+            <div class="text-[11px] text-slate-400">最高連勝</div>
+            <div id="summary-max-combo" class="text-2xl font-black text-amber-400 mt-0.5">0</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-3 mt-6">
+          <button id="btn-play-again" type="button" class="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition flex items-center gap-2">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i> 再玩一局
+          </button>
+          <button id="btn-back-lobby" type="button" class="px-6 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm border border-slate-700 transition">
+            返回大廳
+          </button>
+        </div>
+      </div>
+
+      <!-- Review List -->
+      <div class="glass-card rounded-3xl p-5 sm:p-6">
+        <h3 class="text-base font-bold text-white mb-3 flex items-center gap-2">
+          <i data-lucide="history" class="w-4 h-4 text-emerald-400"></i>
+          本局作答回顧
+        </h3>
+        <div id="summary-history-list" class="space-y-2 max-h-96 overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: CATALOG -->
+    <section id="view-catalog" class="hidden space-y-4">
+      <div class="glass-card rounded-3xl p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-xl font-black text-white">告五人全曲目圖鑑（2017–2026）</h2>
+            <p class="text-xs text-slate-400 mt-0.5">收錄專輯、EP、影視主題曲與跨界合作作品，點擊可試聽官方片段</p>
+          </div>
+          <div class="relative w-full sm:w-64">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="catalog-search" type="text" placeholder="搜尋歌名、專輯或年份..." class="w-full bg-slate-900/90 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 mb-4" id="catalog-filters">
+          <button type="button" data-cat="all" class="cat-btn active px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 transition">全部</button>
+          <button type="button" data-cat="ep" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">早期 EP</button>
+          <button type="button" data-cat="album1" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">我肯定在幾百年前就說過愛你</button>
+          <button type="button" data-cat="album2" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">運氣來得若有似無</button>
+          <button type="button" data-cat="album3" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">帶你飛</button>
+          <button type="button" data-cat="album4" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">我們就像那些要命的傻瓜</button>
+          <button type="button" data-cat="single" class="cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">單曲・合輯・合作</button>
+        </div>
+
+        <div id="catalog-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Hidden HTML5 Audio Element -->
+  <audio id="audio-player" preload="none"></audio>
+
+  <script>
+    // ==========================================
+    // 1. VERIFIED ACCUSEFIVE DISCOGRAPHY (2017-2026)
+    // ==========================================
+    const SONGS_DB = [
+      { id: 1, title: "你要不要吃哈密瓜", album: "《迷霧之子》EP", year: 2017, cat: "ep", hint: "收錄於首張 EP《迷霧之子》，告五人歌迷「哈瓜」暱稱的由來", aliases: ["哈密瓜"] },
+      { id: 2, title: "獨角獸", album: "《迷霧之子》EP", year: 2017, cat: "ep", hint: "2017 年首張 EP《迷霧之子》收錄曲", aliases: ["独角兽"] },
+      { id: 3, title: "迷霧之子", album: "《迷霧之子》EP", year: 2017, cat: "ep", hint: "2017 年首張同名 EP 主打曲，獲金音獎最佳新人團獎肯定", aliases: ["迷雾之子"] },
+      { id: 4, title: "披星戴月的想你", album: "《披星戴月的想你》EP / 首張專輯", year: 2018, cat: "ep", hint: "2018 年爆紅代表作，亦為電視劇《用九柑仔店》插曲", aliases: ["披星戴月"] },
+      { id: 5, title: "愛人錯過", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第三波主打，以「你媽沒有告訴你撞到人要說對不起」廣為人知", aliases: ["爱人错过"] },
+      { id: 6, title: "法蘭西多士", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第二波主打，歌名源自港式茶餐廳點心", aliases: ["法兰西多士"] },
+      { id: 7, title: "跳海", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯曲目，由潘燕山作詞", aliases: [] },
+      { id: 8, title: "紅", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第四波主打，MV 獲第 31 屆金曲獎最佳音樂錄影帶獎", aliases: ["红"] },
+      { id: 9, title: "果然你還是", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第 5 首曲目（Fly to the flame）", aliases: ["果然你还是"] },
+      { id: 10, title: "夜裡無星", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第 6 首曲目（Look for a star）", aliases: ["夜里无星"] },
+      { id: 11, title: "驕傲的鯨魚", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第 7 首曲目（Pride and a Whale）", aliases: ["骄傲的鲸鱼"] },
+      { id: 12, title: "從沒去過巴塞隆納", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯曲目，歌名包含西班牙城市", aliases: ["从没去过巴塞隆纳", "巴塞隆納"] },
+      { id: 13, title: "不具名的花", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第 9 首曲目（Anonymous flower）", aliases: [] },
+      { id: 14, title: "簡答題", album: "《我肯定在幾百年前就說過愛你》", year: 2019, cat: "album1", hint: "2019 年首張專輯第 10 首曲目，全長不到 3 分鐘", aliases: ["简答题"] },
+      { id: 15, title: "醜人多作怪", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯開場曲，亦為手遊半週年主題曲", aliases: ["丑人多作怪"] },
+      { id: 16, title: "WEWE", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯中英文歌名曲目", aliases: ["wewe"] },
+      { id: 17, title: "同樣一個你", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯第 3 首曲目", aliases: ["同样一个你"] },
+      { id: 18, title: "在這座城市遺失了你", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "戲劇《他們創業的那些鳥事》插曲，入圍第 32 屆金曲獎年度歌曲", aliases: ["在这座城市遗失了你"] },
+      { id: 19, title: "唯一", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "戲劇《戀愛是科學》插曲，告五人傳唱度極高的抒情經典", aliases: [] },
+      { id: 20, title: "運氣來得若有似無", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯同名主打歌", aliases: ["运气来得若有似无"] },
+      { id: 21, title: "人前人後", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯第 7 首曲目", aliases: ["人前人后"] },
+      { id: 22, title: "過場", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯第 8 首曲目", aliases: ["过场"] },
+      { id: 23, title: "溫蒂公主的侍衛", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯曲目，以童話角色命名", aliases: ["温蒂公主的侍卫"] },
+      { id: 24, title: "與海無關", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯第 10 首曲目", aliases: ["与海无关"] },
+      { id: 25, title: "愚人遊戲", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "2020 年第二張專輯第 11 首曲目", aliases: ["愚人游戏"] },
+      { id: 26, title: "新世界", album: "《運氣來得若有似無》", year: 2020, cat: "album2", hint: "與阿爆合作演唱，2020 年台東熱氣球閉幕光雕音樂晚會主題曲", aliases: ["新世界kacauan"] },
+      { id: 27, title: "又到天黑", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年第三張專輯首波主打，榮獲第 35 屆金曲獎年度歌曲獎", aliases: [] },
+      { id: 28, title: "我無法克制自己", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯第 2 首曲目", aliases: ["我无法克制自己"] },
+      { id: 29, title: "我想要佔據你", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯熱門輕快搖滾代表作", aliases: ["我想要占据你"] },
+      { id: 30, title: "一念之間", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯第 4 首曲目", aliases: ["一念之间"] },
+      { id: 31, title: "你所到之處（就下雨）", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯曲目，與下雨主題相關", aliases: ["你所到之处就下雨", "你所到之處就下雨", "你所到之處"] },
+      { id: 32, title: "啊我忘了帶傘", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯第 6 首曲目，歌名像日常對話", aliases: ["啊我忘了带伞"] },
+      { id: 33, title: "你看你看看", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯第 7 首曲目", aliases: [] },
+      { id: 34, title: "遠距離戀愛", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯第 8 首曲目", aliases: ["远距离恋爱"] },
+      { id: 35, title: "帶你飛", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年第三張專輯同名主打歌", aliases: ["带你飞"] },
+      { id: 36, title: "愛你我沒問題", album: "《帶你飛》", year: 2023, cat: "album3", hint: "2023 年《帶你飛》專輯壓軸曲目", aliases: ["爱你我没问题"] },
+      { id: 37, title: "城市之丘", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年艾比路錄音室第四張專輯開場曲，帶有電玩感與戰意", aliases: [] },
+      { id: 38, title: "有太多不能講", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯曲目，融合行進鼓與戲劇化編曲", aliases: ["有太多不能讲"] },
+      { id: 39, title: "將錯就對", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯曲目，與陳君豪遠端共同製作的抒情搖滾", aliases: ["将错就对"] },
+      { id: 40, title: "從未見過的海", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "影集《影后》話題序曲，收錄於第四張專輯", aliases: ["从未见过的海"] },
+      { id: 41, title: "癒合", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯由犬青極輕柔獨唱的作品", aliases: ["愈合"] },
+      { id: 42, title: "依著光", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯曲目，由柯智豪編曲，具科幻電子音色", aliases: ["依着光"] },
+      { id: 43, title: "快樂的事記不起", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "於倫敦艾比路錄音室邀請五月天石頭、瑪莎合奏的英倫 City Pop", aliases: ["快乐的事记不起"] },
+      { id: 44, title: "鷹", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯曲目，潘燕山作詞，以飛行隱喻堅持自我", aliases: ["鹰"] },
+      { id: 45, title: "我天生－有夢版", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯第 9 首曲目，遊樂園般的夢幻編曲", aliases: ["我天生有夢版", "我天生", "我天生有梦版"] },
+      { id: 46, title: "夏天的海冬天的雪", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯曲目，黃中岳編曲、MV 於英國拍攝", aliases: [] },
+      { id: 47, title: "黑夜狂奔", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯首波主打，亦為世界巡迴演唱會同名主題", aliases: [] },
+      { id: 48, title: "黑畫面之旅", album: "《我們就像那些要命的傻瓜》", year: 2025, cat: "album4", hint: "2025 年第四張專輯 Bonus Track，尾聲收錄艾比路錄音室階梯對話", aliases: ["黑画面之旅"] },
+      { id: 49, title: "愛在夏天", album: "數位單曲", year: 2018, cat: "single", hint: "2018 年 5 月 20 日發行的浪漫夏日代表單曲", aliases: ["爱在夏天"] },
+      { id: 50, title: "鹿", album: "《查無此人》合輯", year: 2019, cat: "single", hint: "收錄於 2019 年《查無此人》音樂概念專輯", aliases: [] },
+      { id: 51, title: "帶我去找夜生活", album: "數位單曲", year: 2019, cat: "single", hint: "2019 年聖誕節發行的舞曲風格熱門單曲（另有健康版）", aliases: ["带我去找夜生活"] },
+      { id: 52, title: "說我愛你的一百種方式", album: "《與少年他》音樂合輯", year: 2020, cat: "single", hint: "2020 年 4 月發行的甜蜜單曲", aliases: ["说我爱你的一百种方式"] },
+      { id: 53, title: "記得自己長得很可愛", album: "合作單曲（feat. 泱泱）", year: 2021, cat: "single", hint: "2021 年與泱泱合作的木曜 4 超玩演唱會曲目", aliases: ["记得自己长得很可爱"] },
+      { id: 54, title: "只管向前", album: "年度主題曲單曲", year: 2021, cat: "single", hint: "2021 年黑松沙士年度主題曲", aliases: [] },
+      { id: 55, title: "像是在天堂", album: "品牌主題曲單曲", year: 2021, cat: "single", hint: "2021 年饗食天堂主題曲", aliases: [] },
+      { id: 56, title: "寂寞留白", album: "電影推廣曲單曲", year: 2021, cat: "single", hint: "2021 年電影《揚名立萬》推廣曲", aliases: [] },
+      { id: 57, title: "Live A Little", album: "品牌主題曲單曲", year: 2021, cat: "single", hint: "2021 年發行的全英文歌名微醺單曲", aliases: ["live a little"] },
+      { id: 58, title: "好不容易", album: "數位單曲", year: 2021, cat: "single", hint: "2021 年現象級影集《華燈初上》片尾曲", aliases: [] },
+      { id: 59, title: "我以為你不會出現", album: "形象曲單曲", year: 2022, cat: "single", hint: "2022 年 5 月發行的溫暖單曲", aliases: ["我以为你不会出现"] },
+      { id: 60, title: "給你一瓶魔法藥水", album: "《玫瑰憑證》合輯", year: 2022, cat: "single", hint: "2022 年爆紅甜蜜神曲，收錄於汽水音樂《玫瑰憑證》", aliases: ["给你一瓶魔法药水"] },
+      { id: 61, title: "愛的輪迴", album: "影集插曲單曲", year: 2022, cat: "single", hint: "2022 年影集《台北女子圖鑑》插曲", aliases: ["爱的轮回"] },
+      { id: 62, title: "在未來的你跟我說聲嗨", album: "品牌主題曲單曲", year: 2022, cat: "single", hint: "2022 年 10 月發行的台灣奧迪引領進化主題曲", aliases: ["在未来的你跟我说声嗨"] },
+      { id: 63, title: "我們都活在進化之中", album: "合作單曲（× 五月天阿信、白安）", year: 2022, cat: "single", hint: "2022 年與五月天阿信、白安合唱的 StayReal 15 週年主題曲", aliases: ["我们都活在进化之中"] },
+      { id: 64, title: "口是心非", album: "《想你到月球》張雨生合輯", year: 2022, cat: "single", hint: "2022 年致敬張雨生《想你到月球》合輯翻唱作品", aliases: [] },
+      { id: 65, title: "在凌晨睡著的自己", album: "數位單曲", year: 2022, cat: "single", hint: "2022 年跨年夜發行的單曲（Sun Chaser）", aliases: ["在凌晨睡着的自己"] },
+      { id: 66, title: "晴天", album: "日文合作單曲（× 藤岡靛）", year: 2023, cat: "single", hint: "2023 年與藤岡靛合作的首支日文單曲，為〈好不容易〉日文版", aliases: [] },
+      { id: 67, title: "給南方的你一封信", album: "《萬物II：遙遠的相似性》合輯", year: 2023, cat: "single", hint: "2023 年 11 月收錄於《萬物II》合輯", aliases: ["给南方的你一封信"] },
+      { id: 68, title: "我不該哭", album: "合作單曲（× 動力火車）", year: 2024, cat: "single", hint: "2024 年與動力火車合唱，收錄於動力火車《結伴》專輯", aliases: ["我不该哭"] },
+      { id: 69, title: "就說你想說的", album: "電影主題曲單曲", year: 2024, cat: "single", hint: "2024 年電影《為我辦一場西式的喪禮》主題曲", aliases: ["就说你想说的"] },
+      { id: 70, title: "成長的錯", album: "粵語合作單曲（× 古巨基）", year: 2024, cat: "single", hint: "2024 年與古巨基合唱的告五人首支粵語單曲", aliases: ["成长的错"] },
+      { id: 71, title: "一起看黃昏", album: "合作單曲（× 藤岡靛）", year: 2024, cat: "single", hint: "2024 年與藤岡靛合作的中文單曲", aliases: ["一起看黄昏"] },
+      { id: 72, title: "長大後的事", album: "合作單曲（× 古巨基）", year: 2025, cat: "single", hint: "2025 年與古巨基合唱，為〈成長的錯〉國語版", aliases: ["长大后的事"] },
+      { id: 73, title: "沒有人會為了我改變", album: "電影主題曲單曲", year: 2025, cat: "single", hint: "2025 年電影《夜校女生》主題曲", aliases: ["没有人会为了我改变"] },
+      { id: 74, title: "我天生－有病版", album: "電影主題曲單曲", year: 2025, cat: "single", hint: "2025 年電影《有病才會喜歡你》主題曲", aliases: ["我天生有病版", "我天生有病"] },
+      { id: 75, title: "當蒲公英吹散遠航", album: "戲劇主題曲單曲", year: 2026, cat: "single", hint: "2026 年 1 月電視劇《秋雪漫過的冬天》主題曲", aliases: ["当蒲公英吹散远航"] },
+      { id: 76, title: "總有一顆屬於你的星球", album: "合作單曲（× 頌樂）", year: 2026, cat: "single", hint: "2026 年 3 月與 MAMAMOO 頌樂合唱的中文單曲", aliases: ["总有一颗属于你的星球"] },
+      { id: 77, title: "在這裡等你", album: "演唱會主題曲單曲", year: 2026, cat: "single", hint: "2026 年《在這裡@century》世界巡迴演唱會主題曲", aliases: ["在这里等你"] },
+      { id: 78, title: "旅行的天賦", album: "合作單曲（× 汪蘇瀧）", year: 2026, cat: "single", hint: "2026 年 10 月與汪蘇瀧合唱，收錄於《聯名2》", aliases: ["旅行的天赋"] },
+      { id: 79, title: "入陣曲", album: "《女也Herstory 2》翻唱", year: 2026, cat: "single", hint: "2026 年 12 月女主唱犬青單獨翻唱收錄於《女也Herstory 2 with Mayday》", aliases: ["入阵曲"] }
+    ];
+
+    const LYRICS_MAP = {
+      1: { text: "左顧右盼偏執的幻想，我問你我問你，＿＿＿＿＿＿＿＿\n看你一臉高尚，我問你我問你，＿＿＿＿＿＿＿＿", offsetSec: 10 },
+      4: { text: "我會＿＿＿＿＿＿＿，我會奮不顧身地前進\n遠方煙火越來越唏噓，凝視前方身後的距離", offsetSec: 12 },
+      5: { text: "你媽沒有告訴你，撞到人要說對不起\n本來今天好好的，＿＿＿＿＿，＿＿＿＿＿", offsetSec: 10 },
+      6: { text: "共鳴產生的快感，快感橫生的無奈，投胎轉世的期待，最後都變成麻煩\n終將懂得愛珍貴，醒來發現沒人陪", offsetSec: 10 },
+      18: { text: "而我在＿＿＿＿＿＿＿＿，順便遺失了自己，以為荒唐到底會有捷徑\n而我在這座城市失去了你，輸給欲望高漲的自己", offsetSec: 10 },
+      19: { text: "你的不堅定配合我顛沛流離，死去中清醒，明白你背著我聰明\n愛本質無異是因為人多得擁擠，你不想證明，證明我是你＿＿", offsetSec: 10 },
+      20: { text: "季節更替年輕的心，踏著虹彩匯集的河\n肆虐後產生的荒蕪，重新種下一棵棵樹，帶他飛往永恆的國度", offsetSec: 10 },
+      27: { text: "＿＿＿＿，出門時路燈都還沒醒，急著跟黃昏說再見的她朝忙碌裡奔去\n她還是害怕天黑，一路上耳機都開到最大聲", offsetSec: 0 },
+      29: { text: "＿＿＿＿＿＿，佔據你的美，佔據你的一切且無可厚非\n用誠實的身體再親吻你，再佔據你的手機記憶體", offsetSec: 10 },
+      35: { text: "我要飛，要＿＿＿，你喜歡在月亮上面吃草莓\n我是累，是很累，草地上面蝴蝶花兒追追追", offsetSec: 10 },
+      39: { text: "我一直轉，想把煙火放在你能看見的海，我全力去控制命運安排\n錯就錯，愛就愛，＿＿＿＿，不管未來該怎麼去承擔", offsetSec: 10 },
+      40: { text: "＿＿＿＿＿＿，在你眼裡浮現出來\n拍打著寂寞，等待變成眼淚流了下來", offsetSec: 10 },
+      47: { text: "我晝夜狂奔在夢的城市，害怕自己會跟丟愛的模樣\n度過輪迴千百遍來到你身邊，只為告訴你曾經的愛的模樣", offsetSec: 10 },
+      49: { text: "怎樣的美夢才不會醒呢，如今的夏天花都開好了\n我們的愛在螢火蟲的夏天，時間就像那盛開的睡蓮", offsetSec: 12 },
+      51: { text: "如果你還沒有睡，如果我還不停追，如果清醒是種罪，就把誓言帶走換承諾不回\n如果我就是絕對，就讓愛去蔓延成全每個夜", offsetSec: 10 },
+      58: { text: "我的心你放在哪裡，或許你根本就不在意，錯把承諾當有趣\n怎麼對得起你我炙熱的痕跡，無法開口說聲＿＿＿＿", offsetSec: 10 },
+      60: { text: "輕輕念著你懂的咒語，一扇門就通往銀河系\n宇宙的有趣我才不在意，我在意的是你牽我的手而亂跳的心", offsetSec: 10 }
+    };
+
+    // ==========================================
+    // 2. STATE & AUDIO ENGINE
+    // ==========================================
+    const state = {
+      scope: "all",
+      mode: "choice",
+      clipDuration: 10,
+      questionCount: 10,
+      onlyPlayable: true,
+      muted: false,
+      audioReadyCount: 0,
+      audioFetchDone: false,
+      bestScore: 0,
+      questions: [],
+      currentIndex: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      hintsLeft: 3,
+      hintUsedThisQ: false,
+      answeredThisQ: false,
+      questionStartTime: 0,
+      responseTimes: [],
+      fastestTime: null,
+      firstCorrectCount: 0,
+      roundFirstCorrectClaimed: false,
+      history: [],
+      isPlaying: false,
+      clipTimer: null,
+      progressInterval: null,
+      catalogAudioId: null,
+      // Multiplayer State
+      isMultiplayer: false,
+      mpRole: null, // 'host' | 'guest'
+      mpRoomCode: "",
+      mpPeer: null,
+      mpConns: [], // host holds connections to guests
+      mpHostConn: null, // guest holds connection to host
+      mpPlayers: {}, // { id: { name, score, answered, isCorrect } }
+      mpRoundAnswers: {},
+      mpAutoNextTimer: null
+    };
+
+    try {
+      const savedBest = localStorage.getItem("accusefive_best_score");
+      if (savedBest) state.bestScore = parseInt(savedBest, 10) || 0;
+    } catch (e) {}
+
+    const audioEl = document.getElementById("audio-player");
+    let audioCtx = null;
+
+    function playSfx(type) {
+      if (state.muted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        if (type === "correct") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.08);
+          osc.frequency.setValueAtTime(783.99, now + 0.16);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+          osc.start(now);
+          osc.stop(now + 0.36);
+        } else if (type === "wrong") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.linearRampToValueAtTime(150, now + 0.22);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(440, now);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.07);
+        }
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("opacity-0");
+      setTimeout(() => toast.classList.add("opacity-0"), 2600);
+    }
+
+    function normalizeTitle(str) {
+      return (str || "")
+        .toLowerCase()
+        .replace(/[\(（\[【].*?[\)）\]】]/g, "")
+        .replace(/[-－—\s.,!?！？，。、·'"「」『』《》〈〉]/g, "")
+        .trim();
+    }
+
+    async function loadItunesPreviews() {
+      const statusEl = document.getElementById("audio-status-text");
+      try {
+        const urls = [
+          "https://itunes.apple.com/search?term=%E5%91%8A%E4%BA%94%E4%BA%BA&entity=song&country=TW&limit=200",
+          "https://itunes.apple.com/search?term=Accusefive&entity=song&country=TW&limit=200"
+        ];
+        const results = await Promise.allSettled(urls.map(u => fetch(u).then(r => r.json())));
+        const tracks = [];
+        results.forEach(res => {
+          if (res.status === "fulfilled" && res.value && Array.isArray(res.value.results)) {
+            tracks.push(...res.value.results);
+          }
+        });
+
+        let matched = 0;
+        SONGS_DB.forEach(song => {
+          const normSong = normalizeTitle(song.title);
+          const found = tracks.find(t => {
+            if (!t.previewUrl) return false;
+            const normTrack = normalizeTitle(t.trackName);
+            if (normTrack === normSong) return true;
+            if (normTrack.includes(normSong) && normSong.length >= 2) return true;
+            return song.aliases.some(a => normalizeTitle(a) === normTrack);
+          });
+          if (found) {
+            song.previewUrl = found.previewUrl;
+            song.artworkUrl = (found.artworkUrl100 || "").replace("100x100", "300x300");
+            matched++;
+          }
+        });
+
+        state.audioReadyCount = matched;
+        state.audioFetchDone = true;
+        if (matched > 0) {
+          statusEl.textContent = `已載入 ${matched} 首官方 30 秒試聽音檔・可立即開局`;
+        } else {
+          statusEl.textContent = "目前為離線線索模式（未取得外部音檔）";
+        }
+        renderCatalog();
+      } catch (err) {
+        state.audioFetchDone = true;
+        statusEl.textContent = "目前為離線線索模式（音檔載入受限）";
+      }
+    }
+
+    // ==========================================
+    // 3. VIEW SWITCHING & SEEDED SHUFFLE
+    // ==========================================
+    function switchView(viewName) {
+      stopAudio();
+      ["lobby", "multiplayer", "game", "summary", "catalog"].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle("hidden", v !== viewName);
+      });
+      const activeCls = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 flex items-center gap-1.5";
+      const idleCls = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 border border-slate-700 flex items-center gap-1.5";
+
+      document.getElementById("btn-tab-game").className = viewName === "lobby" ? activeCls : idleCls;
+      document.getElementById("btn-tab-multiplayer").className = viewName === "multiplayer" ? activeCls : idleCls;
+      document.getElementById("btn-tab-catalog").className = viewName === "catalog" ? activeCls : idleCls;
+    }
+
+    function getFilteredPool() {
+      let pool = SONGS_DB.filter(s => {
+        if (state.scope === "all") return true;
+        if (state.scope === "albums") return ["album1", "album2", "album3", "album4"].includes(s.cat);
+        if (state.scope === "ep_early") return ["ep", "album1", "album2"].includes(s.cat);
+        if (state.scope === "singles") return s.cat === "single";
+        return true;
+      });
+      if (state.onlyPlayable && state.audioReadyCount > 0) {
+        const playable = pool.filter(s => Boolean(s.previewUrl));
+        if (playable.length >= 4) pool = playable;
+      }
+      return pool;
+    }
+
+    function seededRandom(seedStr) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        h ^= seedStr.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return function() {
+        h += 0x6D2B79F5;
+        let t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function shuffleArray(arr, rng = Math.random) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function prepareQuestions() {
+      state.clipDuration = parseInt(document.getElementById("select-duration").value, 10) || 10;
+      state.questionCount = parseInt(document.getElementById("select-count").value, 10) || 10;
+      state.onlyPlayable = document.getElementById("chk-only-playable").checked;
+      const seedVal = document.getElementById("input-seed").value.trim();
+      const rng = seedVal ? seededRandom(seedVal) : Math.random;
+
+      let basePool = getFilteredPool();
+      if (state.mode === "lyrics") {
+        const lyricsPool = basePool.filter(s => Boolean(LYRICS_MAP[s.id]));
+        basePool = lyricsPool.length >= 4 ? lyricsPool : SONGS_DB.filter(s => Boolean(LYRICS_MAP[s.id]));
+      }
+      const pool = shuffleArray(basePool, rng);
+      if (pool.length === 0) return [];
+      const count = Math.min(state.questionCount, pool.length);
+      return pool.slice(0, count);
+    }
+
+    function startGame(isMp = false, syncedPayload = null) {
+      state.isMultiplayer = isMp;
+      if (syncedPayload) {
+        if (Array.isArray(syncedPayload.previews)) {
+          syncedPayload.previews.forEach(p => {
+            const target = SONGS_DB.find(item => item.id === p.id);
+            if (target) {
+              if (p.previewUrl && !target.previewUrl) target.previewUrl = p.previewUrl;
+              if (p.artworkUrl && !target.artworkUrl) target.artworkUrl = p.artworkUrl;
+            }
+          });
+        }
+        state.questions = syncedPayload.questionIds.map(id => SONGS_DB.find(s => s.id === id)).filter(Boolean);
+        state.clipDuration = syncedPayload.clipDuration;
+        state.mode = syncedPayload.mode;
+      } else {
+        const qs = prepareQuestions();
+        if (qs.length === 0) {
+          showToast("目前篩選條件沒有可用歌曲，請調整範圍");
+          return;
+        }
+        state.questions = qs;
+      }
+
+      state.currentIndex = 0;
+      state.score = 0;
+      state.combo = 0;
+      state.maxCombo = 0;
+      state.correctCount = 0;
+      state.hintsLeft = 3;
+      state.responseTimes = [];
+      state.fastestTime = null;
+      state.firstCorrectCount = 0;
+      state.roundFirstCorrectClaimed = false;
+      state.history = [];
+      if (state.isMultiplayer) {
+        Object.values(state.mpPlayers).forEach(p => {
+          p.score = 0;
+          p.answered = false;
+          p.correctCount = 0;
+          p.maxCombo = 0;
+          p.avgTime = 0;
+          p.fastestTime = null;
+          p.firstCorrectCount = 0;
+        });
+      }
+
+      document.getElementById("mp-live-board").classList.toggle("hidden", !state.isMultiplayer);
+      if (state.isMultiplayer) {
+        document.getElementById("mp-live-room-label").textContent = `房號 ${state.mpRoomCode}`;
+        renderMpLiveBoard();
+      }
+
+      switchView("game");
+      loadQuestion();
+    }
+
+    // ==========================================
+    // 4. MULTIPLAYER (PeerJS WebRTC P2P)
+    // ==========================================
+    function getMyName() {
+      return (document.getElementById("mp-nickname").value || "哈瓜玩家").trim();
+    }
+
+    function clearMpAutoNext() {
+      if (state.mpAutoNextTimer) {
+        clearInterval(state.mpAutoNextTimer);
+        state.mpAutoNextTimer = null;
+      }
+      const cdEl = document.getElementById("mp-auto-next-countdown");
+      if (cdEl) cdEl.classList.add("hidden");
+    }
+
+    function renderMpRoundSummary() {
+      if (!state.isMultiplayer || !state.answeredThisQ) return;
+      const box = document.getElementById("mp-round-summary");
+      const titleEl = document.getElementById("mp-round-summary-title");
+      const listEl = document.getElementById("mp-round-summary-list");
+      const totalPlayers = Math.max(1, Object.keys(state.mpPlayers).length);
+      const answers = Object.values(state.mpRoundAnswers);
+      box.classList.remove("hidden");
+
+      if (answers.length < totalPlayers) {
+        titleEl.textContent = `⏳ 等待所有玩家作答完成（${answers.length} / ${totalPlayers}）...`;
+        listEl.innerHTML = answers.map(a => `
+          <div class="px-3 py-2 rounded-xl bg-slate-900/70 border border-slate-800 text-xs text-slate-300 flex items-center justify-between">
+            <span class="font-bold text-white">${a.name}</span>
+            <span class="text-emerald-400">✓ 已鎖定 (${a.elapsedSec}s)</span>
+          </div>
+        `).join("");
+        return;
+      }
+
+      // All players answered: sort by correct first, then fastest elapsedSec
+      const sorted = [...answers].sort((a, b) => {
+        if (a.isCorrect !== b.isCorrect) return a.isCorrect ? -1 : 1;
+        return a.elapsedSec - b.elapsedSec;
+      });
+      titleEl.textContent = "📊 本題大家選的答案與速度排行";
+      listEl.innerHTML = sorted.map((a, idx) => `
+        <div class="px-3 py-2 rounded-xl bg-slate-900/85 border ${a.isCorrect ? "border-emerald-500/35" : "border-rose-500/35"} flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-bold text-white truncate">${idx === 0 && a.isCorrect ? "⚡" : `#${idx + 1}`} ${a.name}</div>
+            <div class="text-[11px] ${a.isCorrect ? "text-emerald-300" : "text-rose-300"} truncate">${a.isCorrect ? "✓" : "✗"} ${a.answerText || "跳過"}</div>
+          </div>
+          <span class="font-black text-sky-300 shrink-0">${a.elapsedSec} 秒</span>
+        </div>
+      `).join("");
+    }
+
+    function triggerMpAutoNextIfReady() {
+      if (!state.isMultiplayer || state.mpRole !== "host") return;
+      const totalPlayers = Math.max(1, Object.keys(state.mpPlayers).length);
+      const answeredCount = Object.keys(state.mpRoundAnswers).length;
+      if (answeredCount < totalPlayers || state.mpAutoNextTimer) return;
+
+      let sec = 4;
+      const cdEl = document.getElementById("mp-auto-next-countdown");
+      const updateCd = () => {
+        cdEl.classList.remove("hidden");
+        const isLast = state.currentIndex >= state.questions.length - 1;
+        cdEl.textContent = isLast ? `⏳ ${sec} 秒後自動進入結算...` : `⏳ ${sec} 秒後自動跳下一題...`;
+      };
+      updateCd();
+      broadcastFromHost({ type: "AUTO_NEXT_COUNTDOWN", sec });
+
+      state.mpAutoNextTimer = setInterval(() => {
+        sec--;
+        if (sec <= 0) {
+          clearMpAutoNext();
+          const nextIdx = state.currentIndex + 1;
+          broadcastFromHost({ type: "NEXT", index: nextIdx });
+          if (nextIdx < state.questions.length) {
+            state.currentIndex = nextIdx;
+            loadQuestion();
+          } else {
+            showSummary();
+          }
+        } else {
+          updateCd();
+          broadcastFromHost({ type: "AUTO_NEXT_COUNTDOWN", sec });
+        }
+      }, 1000);
+    }
+
+    function cleanupPeer() {
+      clearMpAutoNext();
+      try {
+        if (state.mpHostConn) state.mpHostConn.close();
+        state.mpConns.forEach(c => c.close());
+        if (state.mpPeer) state.mpPeer.destroy();
+      } catch (e) {}
+      state.mpPeer = null;
+      state.mpConns = [];
+      state.mpHostConn = null;
+      state.mpRole = null;
+      state.mpPlayers = {};
+      state.isMultiplayer = false;
+      document.getElementById("mp-setup-area").classList.remove("hidden");
+      document.getElementById("mp-room-area").classList.add("hidden");
+    }
+
+    function renderMpWaitingPlayers() {
+      const list = document.getElementById("mp-player-list");
+      const entries = Object.values(state.mpPlayers);
+      list.innerHTML = entries.map(p => `
+        <span class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          ${p.name} ${p.isHost ? "(房主)" : ""}
+        </span>
+      `).join("");
+    }
+
+    function renderMpLiveBoard() {
+      const board = document.getElementById("mp-live-players");
+      const sorted = Object.values(state.mpPlayers).sort((a, b) => b.score - a.score);
+      board.innerHTML = sorted.map(p => `
+        <div class="p-2.5 rounded-xl bg-slate-900/80 border ${p.answered ? "border-emerald-500/40" : "border-slate-800"} flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">${p.name}</div>
+            <div class="text-[10px] ${p.answered ? "text-emerald-400" : "text-slate-400"}">${p.answered ? "✓ 已作答" : "作答中..."}</div>
+          </div>
+          <div class="text-sm font-black text-amber-400 shrink-0">${p.score}</div>
+        </div>
+      `).join("");
+    }
+
+    function broadcastFromHost(msg) {
+      state.mpConns.forEach(conn => {
+        if (conn.open) conn.send(msg);
+      });
+    }
+
+    function createMpRoom() {
+      if (typeof Peer === "undefined") {
+        showToast("連線元件載入失敗，請確認網路或下載本機執行");
+        return;
+      }
+      cleanupPeer();
+      const code = Math.random().toString(36).substring(2, 6).toUpperCase();
+      const peerId = `ac5-room-${code}`;
+      showToast("正在建立線上房間...");
+
+      try {
+        const peer = new Peer(peerId);
+        state.mpPeer = peer;
+        state.mpRole = "host";
+        state.mpRoomCode = code;
+
+        peer.on("open", () => {
+          state.mpPlayers[peer.id] = { id: peer.id, name: getMyName(), score: 0, answered: false, isHost: true };
+          document.getElementById("mp-setup-area").classList.add("hidden");
+          document.getElementById("mp-room-area").classList.remove("hidden");
+          document.getElementById("mp-room-code-display").textContent = code;
+          document.getElementById("btn-mp-start").classList.remove("hidden");
+          document.getElementById("mp-wait-hint").textContent = "你是房主，朋友加入後即可按「全員同步開始」";
+          renderMpWaitingPlayers();
+          showToast(`房間 ${code} 已建立！`);
+        });
+
+        peer.on("connection", conn => {
+          state.mpConns.push(conn);
+          conn.on("data", data => {
+            if (data.type === "JOIN") {
+              state.mpPlayers[conn.peer] = { id: conn.peer, name: data.name || "朋友", score: 0, answered: false, isHost: false };
+              renderMpWaitingPlayers();
+              broadcastFromHost({ type: "PLAYERS", players: state.mpPlayers });
+            } else if (data.type === "SCORE_UPDATE") {
+              if (state.mpPlayers[conn.peer]) {
+                const pl = state.mpPlayers[conn.peer];
+                let extraFirst = 0;
+                if (data.isCorrect && !state.roundFirstCorrectClaimed) {
+                  state.roundFirstCorrectClaimed = true;
+                  extraFirst = 30;
+                  pl.firstCorrectCount = (pl.firstCorrectCount || 0) + 1;
+                  conn.send({ type: "FIRST_BONUS", bonus: 30 });
+                  broadcastFromHost({ type: "FIRST_CLAIMED" });
+                }
+                pl.score = (data.score || 0) + extraFirst;
+                pl.answered = data.answered;
+                pl.correctCount = data.correctCount || 0;
+                pl.maxCombo = data.maxCombo || 0;
+                pl.avgTime = data.avgTime || 0;
+                pl.fastestTime = data.fastestTime;
+                state.mpRoundAnswers[conn.peer] = {
+                  id: conn.peer,
+                  name: pl.name,
+                  answerText: data.answerText || "",
+                  isCorrect: Boolean(data.isCorrect),
+                  elapsedSec: data.elapsedSec || 0
+                };
+                renderMpLiveBoard();
+                renderMpRoundSummary();
+                broadcastFromHost({ type: "PLAYERS", players: state.mpPlayers });
+                broadcastFromHost({ type: "ROUND_ANSWERS", roundAnswers: state.mpRoundAnswers });
+                triggerMpAutoNextIfReady();
+              }
+            }
+          });
+          conn.on("close", () => {
+            delete state.mpPlayers[conn.peer];
+            renderMpWaitingPlayers();
+            renderMpLiveBoard();
+            broadcastFromHost({ type: "PLAYERS", players: state.mpPlayers });
+          });
+        });
+
+        peer.on("error", err => {
+          showToast("P2P 連線受限或無法連線，建議下載網頁於本機瀏覽器開啟");
+        });
+      } catch (e) {
+        showToast("無法建立 P2P 連線，請改用同題種子碼");
+      }
+    }
+
+    function joinMpRoom() {
+      if (typeof Peer === "undefined") {
+        showToast("連線元件載入失敗，請確認網路或下載本機執行");
+        return;
+      }
+      const rawCode = document.getElementById("mp-join-code").value.trim().toUpperCase();
+      if (!rawCode) {
+        showToast("請輸入 4 碼房間代碼");
+        return;
+      }
+      cleanupPeer();
+      showToast(`正在加入房間 ${rawCode}...`);
+
+      try {
+        const peer = new Peer();
+        state.mpPeer = peer;
+        state.mpRole = "guest";
+        state.mpRoomCode = rawCode;
+
+        peer.on("open", () => {
+          const conn = peer.connect(`ac5-room-${rawCode}`);
+          state.mpHostConn = conn;
+
+          conn.on("open", () => {
+            conn.send({ type: "JOIN", name: getMyName() });
+            document.getElementById("mp-setup-area").classList.add("hidden");
+            document.getElementById("mp-room-area").classList.remove("hidden");
+            document.getElementById("mp-room-code-display").textContent = rawCode;
+            document.getElementById("btn-mp-start").classList.add("hidden");
+            document.getElementById("mp-wait-hint").textContent = "已成功連線！等待房主開始遊戲...";
+            showToast(`成功加入房間 ${rawCode}！`);
+          });
+
+          conn.on("data", data => {
+            if (data.type === "PLAYERS") {
+              state.mpPlayers = data.players;
+              renderMpWaitingPlayers();
+              if (state.isMultiplayer) renderMpLiveBoard();
+            } else if (data.type === "START") {
+              startGame(true, data.payload);
+            } else if (data.type === "FIRST_BONUS") {
+              state.score += (data.bonus || 30);
+              state.firstCorrectCount++;
+              document.getElementById("score-current").textContent = state.score;
+              showToast("⚡ 全場最快答對！額外獲得 +30 分搶答獎勵");
+            } else if (data.type === "FIRST_CLAIMED") {
+              state.roundFirstCorrectClaimed = true;
+            } else if (data.type === "ROUND_ANSWERS") {
+              state.mpRoundAnswers = data.roundAnswers || {};
+              renderMpRoundSummary();
+            } else if (data.type === "AUTO_NEXT_COUNTDOWN") {
+              const cdEl = document.getElementById("mp-auto-next-countdown");
+              cdEl.classList.remove("hidden");
+              const isLast = state.currentIndex >= state.questions.length - 1;
+              cdEl.textContent = isLast ? `⏳ ${data.sec} 秒後自動進入結算...` : `⏳ ${data.sec} 秒後自動跳下一題...`;
+            } else if (data.type === "NEXT") {
+              if (data.index < state.questions.length) {
+                state.currentIndex = data.index;
+                loadQuestion();
+              } else {
+                showSummary();
+              }
+            }
+          });
+
+          conn.on("close", () => {
+            showToast("房主已關閉房間");
+            cleanupPeer();
+            switchView("multiplayer");
+          });
+        });
+
+        peer.on("error", () => {
+          showToast("找不到房間或連線受限，請確認房號或下載本機開啟");
+        });
+      } catch (e) {
+        showToast("加入房間失敗");
+      }
+    }
+
+    // ==========================================
+    // 5. GAMEPLAY & AUDIO PLAYER
+    // ==========================================
+    function stopAudio() {
+      clearTimeout(state.clipTimer);
+      clearInterval(state.progressInterval);
+      try {
+        audioEl.pause();
+        audioEl.currentTime = 0;
+      } catch (e) {}
+      state.isPlaying = false;
+      updatePlayerUI(0);
+    }
+
+    function updatePlayerUI(elapsedSec) {
+      const maxSec = state.answeredThisQ ? 30 : state.clipDuration;
+      const pct = Math.min(100, (elapsedSec / maxSec) * 100);
+      document.getElementById("audio-progress").style.width = `${pct}%`;
+      document.getElementById("audio-time-cur").textContent = `0:${String(Math.floor(elapsedSec)).padStart(2, "0")}`;
+      document.getElementById("audio-time-max").textContent = `0:${String(maxSec).padStart(2, "0")}`;
+
+      const vinyl = document.getElementById("vinyl-disc");
+      const eq = document.getElementById("eq-container");
+      const playText = document.getElementById("text-play-toggle");
+      const playIcon = document.getElementById("icon-play-toggle");
+
+      if (state.isPlaying) {
+        vinyl.classList.add("playing");
+        eq.classList.add("eq-playing");
+        playText.textContent = "暫停";
+        playIcon.setAttribute("data-lucide", "pause");
+      } else {
+        vinyl.classList.remove("playing");
+        eq.classList.remove("eq-playing");
+        playText.textContent = "播放試聽";
+        playIcon.setAttribute("data-lucide", "play");
+      }
+      lucide.createIcons();
+    }
+
+    function playCurrentSong(restart = false, startSec = 0) {
+      const song = state.questions[state.currentIndex];
+      if (!song || !song.previewUrl) {
+        showToast("此曲目暫無試聽音檔，請依下方線索作答");
+        return;
+      }
+
+      if (state.isPlaying && !restart) {
+        stopAudio();
+        return;
+      }
+
+      clearTimeout(state.clipTimer);
+      clearInterval(state.progressInterval);
+
+      const isNewSrc = audioEl.src !== song.previewUrl;
+      if (isNewSrc) {
+        audioEl.src = song.previewUrl;
+      }
+      audioEl.muted = state.muted;
+
+      const applySeek = () => {
+        if (restart) {
+          try { audioEl.currentTime = startSec; } catch (e) {}
+        }
+      };
+
+      if (isNewSrc && startSec > 0) {
+        const onMeta = () => {
+          applySeek();
+          audioEl.removeEventListener("loadedmetadata", onMeta);
+        };
+        audioEl.addEventListener("loadedmetadata", onMeta);
+      } else {
+        applySeek();
+      }
+
+      audioEl.play().then(() => {
+        if (!isNewSrc && restart && startSec > 0 && Math.abs(audioEl.currentTime - startSec) > 1) {
+          try { audioEl.currentTime = startSec; } catch (e) {}
+        }
+        state.isPlaying = true;
+        updatePlayerUI(audioEl.currentTime || 0);
+
+        state.progressInterval = setInterval(() => {
+          const cur = audioEl.currentTime || 0;
+          updatePlayerUI(cur);
+          if (!state.answeredThisQ && cur >= state.clipDuration) {
+            stopAudio();
+          }
+        }, 100);
+      }).catch(() => {
+        state.isPlaying = false;
+        updatePlayerUI(0);
+        const badge = document.getElementById("track-badge");
+        badge.textContent = "👆 瀏覽器阻擋自動播放，請點「播放試聽」";
+        badge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        showToast("請點擊「播放試聽」按鈕即可開始聽歌");
+      });
+    }
+
+    function loadQuestion() {
+      clearMpAutoNext();
+      stopAudio();
+      state.mpRoundAnswers = {};
+      document.getElementById("mp-round-summary").classList.add("hidden");
+      const song = state.questions[state.currentIndex];
+      state.hintUsedThisQ = false;
+      state.answeredThisQ = false;
+      state.roundFirstCorrectClaimed = false;
+      state.questionStartTime = Date.now();
+
+      if (state.isMultiplayer && state.mpRole === "host") {
+        Object.values(state.mpPlayers).forEach(p => (p.answered = false));
+        renderMpLiveBoard();
+        broadcastFromHost({ type: "PLAYERS", players: state.mpPlayers });
+      }
+
+      document.getElementById("q-current").textContent = state.currentIndex + 1;
+      document.getElementById("q-total").textContent = state.questions.length;
+      document.getElementById("score-current").textContent = state.score;
+      document.getElementById("score-combo").textContent = `${state.combo} 🔥`;
+      document.getElementById("hints-left").textContent = state.hintsLeft;
+      document.getElementById("clip-limit-badge").textContent = `試聽上限：${state.clipDuration} 秒`;
+
+      document.getElementById("vinyl-icon").classList.remove("hidden");
+      document.getElementById("vinyl-cover").classList.add("hidden");
+      document.getElementById("reveal-banner").classList.add("hidden");
+
+      const hintBox = document.getElementById("hint-box");
+      const trackBadge = document.getElementById("track-badge");
+
+      const lyricsCard = document.getElementById("lyrics-question-card");
+      const lyricsTextEl = document.getElementById("lyrics-question-text");
+
+      if (state.mode === "lyrics") {
+        hintBox.classList.add("hidden");
+        lyricsCard.classList.remove("hidden");
+        const lyricObj = LYRICS_MAP[song.id];
+        lyricsTextEl.innerHTML = (lyricObj ? lyricObj.text : song.hint).replace(/\n/g, "<br/>");
+        trackBadge.textContent = "📖 看歌詞猜歌名・答題後將自動播放原曲";
+        trackBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30";
+        document.getElementById("btn-play-toggle").disabled = true;
+        document.getElementById("btn-play-toggle").classList.add("opacity-40", "cursor-not-allowed");
+      } else {
+        lyricsCard.classList.add("hidden");
+        if (song.previewUrl) {
+          hintBox.classList.add("hidden");
+          trackBadge.textContent = "🎧 點擊播放試聽片段（或直接猜題）";
+          trackBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+          document.getElementById("btn-play-toggle").disabled = false;
+          document.getElementById("btn-play-toggle").classList.remove("opacity-40", "cursor-not-allowed");
+        } else {
+          trackBadge.textContent = "💡 線索猜歌模式（此曲暫無試聽檔）";
+          trackBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30";
+          hintBox.classList.remove("hidden");
+          document.getElementById("hint-text").textContent = `線索：${song.year} 年・${song.album}｜${song.hint}`;
+          document.getElementById("btn-play-toggle").disabled = true;
+          document.getElementById("btn-play-toggle").classList.add("opacity-40", "cursor-not-allowed");
+        }
+      }
+
+      const choiceArea = document.getElementById("answer-choice-area");
+      const typingArea = document.getElementById("answer-typing-area");
+
+      if (state.mode === "choice" || state.mode === "lyrics") {
+        choiceArea.classList.remove("hidden");
+        typingArea.classList.add("hidden");
+        const rng = seededRandom(`${song.id}-${state.currentIndex}`);
+        const distractors = shuffleArray(SONGS_DB.filter(s => s.id !== song.id), rng).slice(0, 3);
+        const options = shuffleArray([song, ...distractors], rng);
+        choiceArea.innerHTML = options.map((opt, idx) => `
+          <button type="button" data-song-id="${opt.id}" class="choice-opt text-left p-4 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-emerald-400/60 transition flex items-center gap-3 group">
+            <span class="w-8 h-8 rounded-xl bg-slate-800 group-hover:bg-emerald-500/20 text-slate-300 group-hover:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0">${["A", "B", "C", "D"][idx]}</span>
+            <span class="font-bold text-sm sm:text-base text-white">${opt.title}</span>
+          </button>
+        `).join("");
+
+        choiceArea.querySelectorAll(".choice-opt").forEach(btn => {
+          btn.addEventListener("click", () => {
+            if (state.answeredThisQ) return;
+            const pickedId = parseInt(btn.getAttribute("data-song-id"), 10);
+            submitAnswer(pickedId === song.id, btn.querySelector("span:last-child").textContent, pickedId);
+          });
+        });
+      } else {
+        choiceArea.classList.add("hidden");
+        typingArea.classList.remove("hidden");
+        const input = document.getElementById("typing-input");
+        input.value = "";
+        input.disabled = false;
+        document.getElementById("btn-submit-typing").disabled = false;
+        setTimeout(() => input.focus(), 50);
+      }
+
+      if (song.previewUrl && state.mode !== "lyrics") {
+        playCurrentSong(true);
+      }
+      lucide.createIcons();
+    }
+
+    function submitAnswer(isCorrect, userAnswerText, pickedId = null) {
+      if (state.answeredThisQ) return;
+      state.answeredThisQ = true;
+      const song = state.questions[state.currentIndex];
+
+      const elapsedSec = Math.max(0.2, (Date.now() - (state.questionStartTime || Date.now())) / 1000);
+      state.responseTimes.push(elapsedSec);
+      const avgTime = Number((state.responseTimes.reduce((a, b) => a + b, 0) / state.responseTimes.length).toFixed(1));
+
+      let gained = 0;
+      let speedBonus = 0;
+      let firstBonus = 0;
+      if (isCorrect) {
+        state.correctCount++;
+        state.combo++;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+        if (state.fastestTime === null || elapsedSec < state.fastestTime) {
+          state.fastestTime = Number(elapsedSec.toFixed(1));
+        }
+        const durMult = state.clipDuration === 3 ? 1.5 : state.clipDuration === 10 ? 1.2 : 1.0;
+        const modeMult = state.mode === "typing" ? 1.5 : 1.0;
+        const hintPenalty = state.hintUsedThisQ ? 0.8 : 1.0;
+        speedBonus = Math.max(0, Math.round((15 - Math.min(15, elapsedSec)) * 4));
+        if (state.isMultiplayer && state.mpRole === "host" && !state.roundFirstCorrectClaimed) {
+          state.roundFirstCorrectClaimed = true;
+          firstBonus = 30;
+          state.firstCorrectCount++;
+          broadcastFromHost({ type: "FIRST_CLAIMED" });
+        }
+        gained = Math.round((100 + (state.combo - 1) * 20) * durMult * modeMult * hintPenalty) + speedBonus + firstBonus;
+        state.score += gained;
+        playSfx("correct");
+      } else {
+        state.combo = 0;
+        playSfx("wrong");
+      }
+
+      state.history.push({ song, isCorrect, userAnswerText, elapsedSec: Number(elapsedSec.toFixed(1)) });
+
+      if (state.isMultiplayer && state.mpPeer) {
+        if (state.mpRole === "host") {
+          const pl = state.mpPlayers[state.mpPeer.id];
+          if (pl) {
+            pl.score = state.score;
+            pl.answered = true;
+            pl.correctCount = state.correctCount;
+            pl.maxCombo = state.maxCombo;
+            pl.avgTime = avgTime;
+            pl.fastestTime = state.fastestTime;
+            pl.firstCorrectCount = state.firstCorrectCount;
+          }
+          state.mpRoundAnswers[state.mpPeer.id] = {
+            id: state.mpPeer.id,
+            name: getMyName(),
+            answerText: userAnswerText,
+            isCorrect,
+            elapsedSec: Number(elapsedSec.toFixed(1))
+          };
+          renderMpLiveBoard();
+          broadcastFromHost({ type: "PLAYERS", players: state.mpPlayers });
+          broadcastFromHost({ type: "ROUND_ANSWERS", roundAnswers: state.mpRoundAnswers });
+        } else if (state.mpRole === "guest" && state.mpHostConn && state.mpHostConn.open) {
+          state.mpHostConn.send({
+            type: "SCORE_UPDATE",
+            score: state.score,
+            answered: true,
+            isCorrect,
+            answerText: userAnswerText,
+            elapsedSec: Number(elapsedSec.toFixed(1)),
+            correctCount: state.correctCount,
+            maxCombo: state.maxCombo,
+            avgTime,
+            fastestTime: state.fastestTime
+          });
+        }
+      }
+
+      document.getElementById("score-current").textContent = state.score;
+      document.getElementById("score-combo").textContent = `${state.combo} 🔥`;
+
+      if (state.mode === "choice") {
+        document.querySelectorAll(".choice-opt").forEach(btn => {
+          const id = parseInt(btn.getAttribute("data-song-id"), 10);
+          btn.disabled = true;
+          if (id === song.id) {
+            btn.className = "choice-opt text-left p-4 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400 text-white flex items-center gap-3";
+          } else if (id === pickedId && !isCorrect) {
+            btn.className = "choice-opt text-left p-4 rounded-2xl bg-rose-500/20 border-2 border-rose-400 text-white flex items-center gap-3";
+          } else {
+            btn.classList.add("opacity-45");
+          }
+        });
+      } else {
+        document.getElementById("typing-input").disabled = true;
+        document.getElementById("btn-submit-typing").disabled = true;
+      }
+
+      if (song.artworkUrl) {
+        document.getElementById("vinyl-icon").classList.add("hidden");
+        const cover = document.getElementById("vinyl-cover");
+        cover.src = song.artworkUrl;
+        cover.classList.remove("hidden");
+      }
+
+      const banner = document.getElementById("reveal-banner");
+      banner.classList.remove("hidden");
+      banner.className = isCorrect
+        ? "mt-6 p-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 transition-all"
+        : "mt-6 p-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 transition-all";
+
+      const bonusDetail = [
+        speedBonus > 0 ? `速度 +${speedBonus}` : "",
+        firstBonus > 0 ? `⚡首答 +${firstBonus}` : "",
+        `反應 ${elapsedSec.toFixed(1)} 秒`
+      ].filter(Boolean).join("・");
+      document.getElementById("reveal-status").innerHTML = isCorrect
+        ? `<span class="text-emerald-400">✅ 答對了！+${gained} 分（${bonusDetail}）</span>`
+        : `<span class="text-rose-400">❌ 答錯了！（你選了：${userAnswerText || "跳過"}・反應 ${elapsedSec.toFixed(1)} 秒）</span>`;
+      document.getElementById("reveal-song-title").textContent = song.title;
+      document.getElementById("reveal-song-meta").textContent = `${song.year} 年・${song.album}｜${song.hint}`;
+
+      const isGuest = state.isMultiplayer && state.mpRole === "guest";
+      document.getElementById("btn-next-question").classList.toggle("hidden", isGuest);
+      document.getElementById("guest-wait-msg").classList.toggle("hidden", !isGuest);
+
+      if (song.previewUrl) {
+        document.getElementById("btn-play-toggle").disabled = false;
+        document.getElementById("btn-play-toggle").classList.remove("opacity-40", "cursor-not-allowed");
+        const trackBadge = document.getElementById("track-badge");
+        trackBadge.textContent = "🎵 正在為您播放解答原曲...";
+        trackBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        const lyricObj = LYRICS_MAP[song.id];
+        const targetStart = (state.mode === "lyrics" && lyricObj && lyricObj.offsetSec) ? lyricObj.offsetSec : 0;
+        if (state.mode === "lyrics" || !state.isPlaying) {
+          playCurrentSong(true, targetStart);
+        }
+      }
+
+      const isLast = state.currentIndex >= state.questions.length - 1;
+      document.getElementById("text-next-btn").textContent = isLast ? "查看結算成績" : "立即下一題";
+      if (state.isMultiplayer) {
+        renderMpRoundSummary();
+        triggerMpAutoNextIfReady();
+      }
+      lucide.createIcons();
+    }
+
+    function showSummary() {
+      stopAudio();
+      switchView("summary");
+
+      const total = state.questions.length;
+      const pct = total > 0 ? Math.round((state.correctCount / total) * 100) : 0;
+
+      if (state.score > state.bestScore) {
+        state.bestScore = state.score;
+        try {
+          localStorage.setItem("accusefive_best_score", String(state.bestScore));
+        } catch (e) {}
+        document.getElementById("best-score-display").textContent = state.bestScore;
+      }
+
+      let rank = "迷霧之子新手";
+      let desc = "剛踏入告五人的音樂宇宙，快去多聽幾遍專輯吧！";
+      if (pct >= 90) {
+        rank = "🏆 超級哈瓜歌神";
+        desc = "無論前奏還是冷門神曲都難不倒你，艾比路錄音室都為你喝采！";
+        try { confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } }); } catch (e) {}
+      } else if (pct >= 70) {
+        rank = "🌟 宇宙有趣資深哈瓜";
+        desc = "你對告五人的作品瞭若指掌，演唱會大合唱絕對沒問題！";
+      } else if (pct >= 45) {
+        rank = "🎧 黑夜狂奔聽眾";
+        desc = "熟悉不少主打歌，再多聽幾首專輯隱藏曲目就能晉升歌神！";
+      }
+
+      document.getElementById("summary-rank").textContent = rank;
+      document.getElementById("summary-desc").textContent = desc;
+      document.getElementById("summary-score").textContent = state.score;
+      document.getElementById("summary-accuracy").textContent = `${pct}% (${state.correctCount}/${total})`;
+      document.getElementById("summary-max-combo").textContent = state.maxCombo;
+
+      const podiumWrap = document.getElementById("summary-mp-podium");
+      podiumWrap.classList.toggle("hidden", !state.isMultiplayer);
+      if (state.isMultiplayer) {
+        const sorted = Object.values(state.mpPlayers).sort((a, b) => b.score - a.score);
+        const topScore = Math.max(1, sorted[0]?.score || 1);
+        const maxFirst = Math.max(0, ...sorted.map(x => x.firstCorrectCount || 0));
+        const minAvg = Math.min(...sorted.filter(x => (x.avgTime || 0) > 0).map(x => x.avgTime));
+
+        document.getElementById("summary-mp-ranks").innerHTML = sorted.map((p, idx) => {
+          const acc = total > 0 ? Math.round(((p.correctCount || 0) / total) * 100) : 0;
+          const barPct = Math.round(((p.score || 0) / topScore) * 100);
+          let comment = "🎵 潛力哈瓜新星！多聽幾遍專輯，下一局絕對能搶下首答！";
+          if (idx === 0 && acc >= 70) {
+            comment = "👑 本場最強哈瓜歌神！手速與準度雙冠王，告五人演唱會 VIP 非你莫屬！";
+          } else if (maxFirst > 0 && (p.firstCorrectCount || 0) === maxFirst) {
+            comment = "⚡ 閃電手速王！前奏才剛響起就已經按下答案，耳朵比音速還快！";
+          } else if ((p.avgTime || 0) > 0 && p.avgTime === minAvg) {
+            comment = "🚀 極速反應王！全場平均作答最果斷，毫無猶豫！";
+          } else if ((p.maxCombo || 0) >= 3) {
+            comment = "🔥 穩健連勝機器！連續答對氣勢超強，差一點就能逆轉奪冠！";
+          } else if (acc >= 60) {
+            comment = "🎯 沉著冷靜派！不盲目搶快，仔細聽完旋律再出手！";
+          }
+          return `
+            <div class="p-3.5 rounded-2xl bg-slate-950/75 border ${idx === 0 ? "border-amber-400/50" : "border-slate-800"} space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-sm sm:text-base text-white">${["🥇", "🥈", "🥉"][idx] || `#${idx + 1}`} ${p.name}</span>
+                <span class="font-black text-base text-amber-400">${p.score || 0} 分</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-emerald-400 to-amber-400 rounded-full" style="width:${barPct}%"></div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-300 pt-1">
+                <div>答對率：<strong class="text-white">${acc}%</strong> (${p.correctCount || 0}/${total})</div>
+                <div>最高連勝：<strong class="text-amber-300">${p.maxCombo || 0}</strong></div>
+                <div>平均反應：<strong class="text-sky-300">${p.avgTime ? p.avgTime + " 秒" : "-"}</strong></div>
+                <div>首答搶分：<strong class="text-emerald-300">⚡ ${p.firstCorrectCount || 0} 次</strong></div>
+              </div>
+              <div class="text-xs text-emerald-200/90 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-1.5">
+                ${comment}
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const listEl = document.getElementById("summary-history-list");
+      listEl.innerHTML = state.history.map((item, idx) => `
+        <div class="p-3 rounded-2xl bg-slate-900/70 border ${item.isCorrect ? "border-emerald-500/25" : "border-rose-500/30"} flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold ${item.isCorrect ? "text-emerald-400" : "text-rose-400"}">${item.isCorrect ? "✓" : "✗"} #${idx + 1}</span>
+              <span class="font-bold text-sm text-white truncate">${item.song.title}</span>
+            </div>
+            <div class="text-[11px] text-slate-400 truncate mt-0.5">${item.song.year}・${item.song.album}</div>
+          </div>
+          ${item.song.previewUrl ? `
+            <button type="button" data-preview="${item.song.previewUrl}" class="summary-play-btn px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-xs font-bold text-slate-200 transition shrink-0">
+              ▶ 試聽
+            </button>
+          ` : `<span class="text-[11px] text-slate-500 shrink-0">無音檔</span>`}
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll(".summary-play-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const url = btn.getAttribute("data-preview");
+          if (audioEl.src === url && !audioEl.paused) {
+            stopAudio();
+            btn.textContent = "▶ 試聽";
+          } else {
+            stopAudio();
+            listEl.querySelectorAll(".summary-play-btn").forEach(b => (b.textContent = "▶ 試聽"));
+            audioEl.src = url;
+            audioEl.muted = state.muted;
+            audioEl.play().catch(() => {});
+            btn.textContent = "⏸ 暫停";
+          }
+        });
+      });
+    }
+
+    // ==========================================
+    // 6. CATALOG VIEW
+    // ==========================================
+    let currentCatalogCat = "all";
+
+    function renderCatalog() {
+      const q = normalizeTitle(document.getElementById("catalog-search").value);
+      const filtered = SONGS_DB.filter(s => {
+        const matchCat = currentCatalogCat === "all" || s.cat === currentCatalogCat;
+        if (!matchCat) return false;
+        if (!q) return true;
+        return normalizeTitle(s.title).includes(q) || normalizeTitle(s.album).includes(q) || String(s.year).includes(q);
+      });
+
+      const listEl = document.getElementById("catalog-list");
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="col-span-full text-center py-10 text-slate-400 text-sm">找不到符合「${document.getElementById("catalog-search").value}」的歌曲</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(song => {
+        const isPlayingThis = state.catalogAudioId === song.id && !audioEl.paused;
+        return `
+          <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 hover:border-slate-600 transition flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="font-bold text-sm text-white truncate">${song.title}</div>
+              <div class="text-[11px] text-slate-400 truncate mt-0.5">${song.year}・${song.album}</div>
+              <div class="text-[11px] text-slate-500 truncate mt-0.5">${song.hint}</div>
+            </div>
+            ${song.previewUrl ? `
+              <button type="button" data-cat-play="${song.id}" class="cat-play-btn px-3 py-2 rounded-xl ${isPlayingThis ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-emerald-300 hover:bg-slate-700"} text-xs font-bold transition shrink-0">
+                ${isPlayingThis ? "⏸ 暫停" : "▶ 試聽"}
+              </button>
+            ` : `<span class="text-[11px] px-2 py-1 rounded-lg bg-slate-800/70 text-slate-500 shrink-0">無試聽</span>`}
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll(".cat-play-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = parseInt(btn.getAttribute("data-cat-play"), 10);
+          const song = SONGS_DB.find(s => s.id === id);
+          if (!song || !song.previewUrl) return;
+          if (state.catalogAudioId === id && !audioEl.paused) {
+            stopAudio();
+            state.catalogAudioId = null;
+            renderCatalog();
+          } else {
+            stopAudio();
+            state.catalogAudioId = id;
+            audioEl.src = song.previewUrl;
+            audioEl.muted = state.muted;
+            audioEl.play().then(() => renderCatalog()).catch(() => {});
+          }
+        });
+      });
+    }
+
+    // ==========================================
+    // 7. EVENT LISTENERS & INIT
+    // ==========================================
+    document.getElementById("total-song-count").textContent = SONGS_DB.length;
+    document.getElementById("best-score-display").textContent = state.bestScore;
+
+    document.getElementById("btn-tab-game").addEventListener("click", () => switchView("lobby"));
+    document.getElementById("btn-tab-multiplayer").addEventListener("click", () => switchView("multiplayer"));
+    document.getElementById("btn-tab-catalog").addEventListener("click", () => {
+      switchView("catalog");
+      renderCatalog();
+    });
+
+    document.getElementById("btn-mute").addEventListener("click", () => {
+      state.muted = !state.muted;
+      audioEl.muted = state.muted;
+      document.getElementById("icon-mute").setAttribute("data-lucide", state.muted ? "volume-x" : "volume-2");
+      lucide.createIcons();
+      showToast(state.muted ? "已靜音" : "已開啟音效");
+    });
+
+    document.querySelectorAll(".scope-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        playSfx("click");
+        state.scope = btn.getAttribute("data-scope");
+        document.querySelectorAll(".scope-btn").forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? "scope-btn active text-left p-3 rounded-2xl border border-emerald-500/60 bg-emerald-500/15 text-white transition"
+            : "scope-btn text-left p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:border-slate-500 transition";
+        });
+      });
+    });
+
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        playSfx("click");
+        state.mode = btn.getAttribute("data-mode");
+        document.querySelectorAll(".mode-btn").forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? "mode-btn active p-3 rounded-2xl border border-emerald-500/60 bg-emerald-500/15 text-left transition"
+            : "mode-btn p-3 rounded-2xl border border-slate-700/80 bg-slate-900/60 text-left text-slate-300 hover:border-slate-500 transition";
+        });
+      });
+    });
+
+    document.getElementById("btn-start-game").addEventListener("click", () => startGame(false));
+    document.getElementById("btn-quit-game").addEventListener("click", () => {
+      clearMpAutoNext();
+      switchView(state.isMultiplayer ? "multiplayer" : "lobby");
+    });
+    document.getElementById("btn-play-toggle").addEventListener("click", () => playCurrentSong(false));
+    document.getElementById("btn-replay").addEventListener("click", () => playCurrentSong(true));
+
+    // Multiplayer listeners
+    document.getElementById("btn-mp-create").addEventListener("click", createMpRoom);
+    document.getElementById("btn-mp-join").addEventListener("click", () => {
+      try { audioEl.load(); } catch (e) {}
+      joinMpRoom();
+    });
+    document.getElementById("btn-mp-leave").addEventListener("click", cleanupPeer);
+    document.getElementById("btn-mp-copy-code").addEventListener("click", () => {
+      const code = state.mpRoomCode;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(() => showToast(`已複製房號：${code}`)).catch(() => {});
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(`已複製房號：${code}`);
+      }
+    });
+    document.getElementById("btn-mp-start").addEventListener("click", () => {
+      const qs = prepareQuestions();
+      if (qs.length === 0) {
+        showToast("無可用歌曲");
+        return;
+      }
+      const payload = {
+        questionIds: qs.map(s => s.id),
+        previews: qs.map(s => ({ id: s.id, previewUrl: s.previewUrl || "", artworkUrl: s.artworkUrl || "" })),
+        clipDuration: state.clipDuration,
+        mode: state.mode
+      };
+      broadcastFromHost({ type: "START", payload });
+      startGame(true, payload);
+    });
+
+    document.getElementById("btn-use-hint").addEventListener("click", () => {
+      if (state.answeredThisQ || state.hintUsedThisQ) return;
+      if (state.hintsLeft <= 0) {
+        showToast("本局提示卡已用完");
+        return;
+      }
+      const song = state.questions[state.currentIndex];
+      state.hintsLeft--;
+      state.hintUsedThisQ = true;
+      document.getElementById("hints-left").textContent = state.hintsLeft;
+      document.getElementById("hint-box").classList.remove("hidden");
+      document.getElementById("hint-text").textContent = `提示：${song.year} 年・${song.album}｜${song.hint}`;
+      playSfx("click");
+    });
+
+    document.getElementById("typing-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (state.answeredThisQ) return;
+      const raw = document.getElementById("typing-input").value.trim();
+      if (!raw) return;
+      const song = state.questions[state.currentIndex];
+      const normIn = normalizeTitle(raw);
+      const isMatch = normIn === normalizeTitle(song.title) || song.aliases.some(a => normalizeTitle(a) === normIn);
+      submitAnswer(isMatch, raw);
+    });
+
+    document.getElementById("btn-skip-typing").addEventListener("click", () => {
+      submitAnswer(false, "跳過");
+    });
+
+    document.getElementById("btn-next-question").addEventListener("click", () => {
+      clearMpAutoNext();
+      const nextIdx = state.currentIndex + 1;
+      if (state.isMultiplayer && state.mpRole === "host") {
+        broadcastFromHost({ type: "NEXT", index: nextIdx });
+      }
+      if (nextIdx < state.questions.length) {
+        state.currentIndex = nextIdx;
+        loadQuestion();
+      } else {
+        showSummary();
+      }
+    });
+
+    document.getElementById("btn-play-again").addEventListener("click", () => {
+      if (state.isMultiplayer) {
+        switchView("multiplayer");
+      } else {
+        startGame(false);
+      }
+    });
+    document.getElementById("btn-back-lobby").addEventListener("click", () => switchView(state.isMultiplayer ? "multiplayer" : "lobby"));
+
+    document.getElementById("catalog-search").addEventListener("input", renderCatalog);
+    document.querySelectorAll(".cat-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentCatalogCat = btn.getAttribute("data-cat");
+        document.querySelectorAll(".cat-btn").forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? "cat-btn active px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 transition"
+            : "cat-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition";
+        });
+        renderCatalog();
+      });
+    });
+
+    document.getElementById("audio-progress-track").addEventListener("click", (e) => {
+      if (!state.answeredThisQ || !audioEl.duration) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      audioEl.currentTime = ratio * audioEl.duration;
+      updatePlayerUI(audioEl.currentTime);
+    });
+
+    audioEl.addEventListener("ended", () => {
+      state.isPlaying = false;
+      state.catalogAudioId = null;
+      updatePlayerUI(0);
+    });
+
+    lucide.createIcons();
+    renderCatalog();
+    loadItunesPreviews();
+  </script>
+</body>
+</html>
